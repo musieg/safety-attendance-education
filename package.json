@@ -1,0 +1,14 @@
+{
+  "name": "safety-attendance-system",
+  "version": "1.0.0",
+  "description": "企业考勤打卡与每日安全教育/安全交底签认系统（PC管理后台 + 手机H5端，零依赖 Node.js）/ Safety attendance & daily safety-education system (zero-dependency Node.js)",
+  "main": "server/server.js",
+  "scripts": {
+    "start": "node server/server.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "license": "MIT",
+  "author": "Yan"
+}

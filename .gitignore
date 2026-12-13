@@ -1,0 +1,22 @@
+# Runtime data (contains real employee records, password hashes, SMS credentials)
+data/*
+!data/.gitkeep
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+
+# Secrets / local config
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+credentials*
+*secret*
+
+# Node / logs / OS
+node_modules/
+*.log
+logs/
+.DS_Store

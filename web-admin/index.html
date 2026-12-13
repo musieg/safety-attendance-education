@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>安勤通 · 企业考勤与班前安全教育交底平台</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="./styles.css?v=20261210h" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="./vendor/xlsx.full.min.js"></script>
+</head>
+<body>
+  <!-- 登录页（账号密码 + 手机验证码双模式，禁止自行注册） -->
+  <div id="loginView" class="login-shell">
+    <div class="login-card">
+      <div class="brand-row">
+        <div class="brand-mark">SAFE</div>
+        <div>
+          <h1 class="brand-title">安勤通管理平台</h1>
+          <p class="brand-sub">GPS 围栏考勤 · 班前安全教育 · 安全交底手写签认</p>
+        </div>
+      </div>
+
+      <div class="login-tabs">
+        <button type="button" class="l-tab active" data-ltype="password">账号密码登录</button>
+        <button type="button" class="l-tab" data-ltype="sms">手机验证码登录</button>
+      </div>
+
+      <form id="loginForm" class="form-stack">
+        <div id="pwdFields" class="form-stack">
+          <div class="field"><label>账号 / 手机号</label><input id="lAccount" type="text" placeholder="admin 或 13800000000" /></div>
+          <div class="field"><label>登录密码</label><input id="lPassword" type="password" placeholder="请输入密码" /></div>
+          <div class="field">
+            <label>图片验证码</label>
+            <div class="row-gap">
+              <input id="lCaptcha" type="text" maxlength="6" placeholder="输入右侧字符" autocomplete="off" style="flex:1;" />
+              <img id="captchaImg" class="captcha-img" alt="刷新" title="点击刷新" />
+            </div>
+          </div>
+        </div>
+
+        <div id="smsFields" class="form-stack hidden">
+          <div class="field"><label>手机号</label><input id="lSmsPhone" type="tel" maxlength="11" placeholder="请输入管理员开通的手机号" /></div>
+          <div class="field">
+            <label>短信验证码</label>
+            <div class="row-gap">
+              <input id="lSmsCode" type="text" maxlength="6" placeholder="测试模式可填 123456" style="flex:1;" />
+              <button id="sendLoginSmsBtn" type="button" class="btn btn-secondary">获取验证码</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="loginErr" class="err-box hidden"></div>
+        <button id="loginBtn" type="submit" class="btn btn-primary btn-block">登录管理后台</button>
+        <div class="login-note">企业内部系统，不开放自助注册；手机员工端请访问 <a href="./mobile/" target="_blank">/mobile/</a></div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 主工作台 -->
+  <div id="appView" class="app-shell hidden">
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <div class="brand-mark small">SAFE</div>
+        <div>
+          <div class="sidebar-title">安勤通平台</div>
+          <div id="sideRole" class="sidebar-sub">-</div>
+        </div>
+      </div>
+
+      <div class="nav-lbl">日常监管</div>
+      <nav class="nav-list">
+        <button class="nav-item active" data-tab="dashboard">出工合规看板</button>
+        <button class="nav-item" data-tab="attendance">考勤记录与外勤审批</button>
+        <button class="nav-item" data-tab="board">考勤看板（月度考勤表）</button>
+        <button class="nav-item" data-tab="confirm">签到表确认</button>
+        <button class="nav-item" data-tab="courses">每日安全教育管理</button>
+        <button class="nav-item" data-tab="briefings">安全交底与签认归档</button>
+      </nav>
+
+      <div class="nav-lbl">基础配置</div>
+      <nav class="nav-list">
+        <button class="nav-item" data-tab="sites">项目点与地图围栏</button>
+        <button class="nav-item" data-tab="users">员工与班组账号</button>
+        <button class="nav-item admin-only" data-tab="org">部门与班组管理</button>
+        <button class="nav-item admin-only" data-tab="sms">短信与门禁配置</button>
+        <button class="nav-item" data-tab="audit">审计日志与密码</button>
+        <a class="nav-item" href="./mobile/" target="_blank" style="text-decoration:none;display:block;">打开手机员工端 ↗</a>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div>
+          <div id="curName" class="user-name">-</div>
+          <div id="curDept" class="user-phone">-</div>
+        </div>
+        <button id="logoutBtn" class="btn btn-ghost btn-sm">退出</button>
+      </div>
+    </aside>
+
+    <main class="main-content">
+      <!-- 1. 出工合规看板 -->
+      <section id="tab-dashboard" class="tab-panel">
+        <div class="page-header">
+          <div>
+            <h2>每日出工合规看板</h2>
+            <p class="page-sub">实时监控全员考勤打卡、班前安全教育完成与安全交底签认情况</p>
+          </div>
+          <div class="row-gap">
+            <input id="dashDate" type="date" />
+            <select id="dashSite"><option value="">全部项目点</option></select>
+            <button id="dashRefreshBtn" class="btn btn-primary">刷新看板</button>
+          </div>
+        </div>
+
+        <div class="kpi-grid-4">
+          <div class="kpi-card"><div class="kpi-lbl">应出勤人数</div><div id="kTotal" class="kpi-num">0</div></div>
+          <div class="kpi-card"><div class="kpi-lbl">已上班打卡</div><div id="kPunched" class="kpi-num teal">0</div></div>
+          <div class="kpi-card"><div class="kpi-lbl">已完成安全教育</div><div id="kEdu" class="kpi-num teal">0</div></div>
+          <div class="kpi-card"><div class="kpi-lbl">已签认安全交底 / 待审外勤</div><div id="kSigned" class="kpi-num amber">0 / 0</div></div>
+        </div>
+
+        <div class="card">
+          <h3 class="card-h3">当日人员出工合规明细（未完成项高亮提示）</h3>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>姓名</th><th>手机号</th><th>部门 / 班组</th><th>工种</th><th>上班打卡</th><th>安全教育</th><th>安全交底签认</th></tr></thead>
+              <tbody id="dashChecklistTbody"></tbody>
+            </table>
+          </div>
+          <div id="dashPager" class="pager"></div>
+        </div>
+      </section>
+
+      <!-- 2. 考勤记录与外勤审批 -->
+      <section id="tab-attendance" class="tab-panel hidden">
+        <div class="page-header">
+          <div>
+            <h2>考勤打卡记录与外勤审批</h2>
+            <p class="page-sub">支持 GPS 围栏核验明细查看、范围外外勤异常审批与 Excel 考勤导出</p>
+          </div>
+          <button id="exportAttBtn" class="btn btn-primary">导出考勤 Excel (.xlsx)</button>
+        </div>
+
+        <div class="card filter-bar">
+          <div class="filter-group"><label>开始日期</label><input id="attStart" type="date" /></div>
+          <div class="filter-group"><label>结束日期</label><input id="attEnd" type="date" /></div>
+          <div class="filter-group"><label>项目点</label><select id="attSite"><option value="">全部项目点</option></select></div>
+          <div class="filter-group">
+            <label>状态</label>
+            <select id="attStatus">
+              <option value="all">全部</option>
+              <option value="normal">正常</option>
+              <option value="late">迟到</option>
+              <option value="early">早退</option>
+              <option value="outside">围栏外外勤</option>
+            </select>
+          </div>
+          <div class="filter-group grow"><label>搜索姓名/手机号</label><input id="attKw" type="text" placeholder="关键词" /></div>
+          <button id="attQueryBtn" class="btn btn-primary">查询</button>
+        </div>
+
+        <div class="card">
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>日期</th><th>姓名</th><th>部门/班组</th><th>项目点</th><th>类型</th><th>时间</th><th>距围栏中心</th><th>状态</th><th>现场照 / 原因</th><th>审批操作</th></tr></thead>
+              <tbody id="attTbody"></tbody>
+            </table>
+          </div>
+          <div id="attPager" class="pager"></div>
+        </div>
+      </section>
+
+      <!-- 2b. 考勤看板（月度考勤表） -->
+      <section id="tab-board" class="tab-panel hidden">
+        <div class="page-header">
+          <div>
+            <h2>考勤看板（月度考勤表）</h2>
+            <p class="page-sub">按班组、月份生成考勤表：系统按打卡记录自动推导（√/迟/早/旷/休），仅供查看，不可修改；如需修改请到「签到表确认」发起确认表。导出 Excel 为横向 A4、每页 10 人，可直接打印</p>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <button id="boardExportBtn" class="btn btn-primary">导出 Excel (.xlsx)</button>
+          </div>
+        </div>
+
+        <div class="card filter-bar">
+          <div class="filter-group"><label>部门 / 中心</label><select id="boardDeptFilter"></select></div>
+          <div class="filter-group"><label>班组</label><select id="boardTeamFilter"></select></div>
+          <div class="filter-group"><label>月份</label><input id="boardMonth" type="month" /></div>
+          <button id="boardQueryBtn" class="btn btn-primary">查询</button>
+          <span id="boardCount" class="pager-info"></span>
+        </div>
+
+        <div class="card">
+          <div class="table-wrap">
+            <table id="boardTable" class="board-table readonly"></table>
+          </div>
+          <p class="map-tip">注：上班√ 、 休假：休 、 加班：加 、 年假：年 、 病假：病 、 事假：事 、 婚假：婚 、 产假：产 、 丧假：丧 、 旷工：旷 、 迟到：迟 、 早退：早 、 异常考勤：异 。周末无打卡记“休”，工作日无打卡记“旷”；同一天迟到又早退记“迟”；加班仅可手动标注。未来日期留空。“签字”列请打印后手签。</p>
+          <p class="map-tip">图例：<span class="mark-legend m-absent">旷</span>为旷工，<span class="mark-legend m-late">迟/早</span>为迟到/早退，<span class="mark-legend m-over">加</span>为加班（手动）。本看板只读，不可修改。</p>
+        </div>
+      </section>
+
+      <!-- 签到表确认：考勤看板的独立快照副本，确认环节可改，推送后全员签字 -->
+      <section id="tab-confirm" class="tab-panel hidden">
+        <div class="page-header">
+          <div>
+            <h2>签到表确认</h2>
+            <p class="page-sub">选班组、月份发起一份签到表确认：系统把当月考勤看板快照下来，确认环节可以修改标注，推送后对应人员在手机端签字确认，签字小图显示在最后一列签字列。确认表与考勤看板各自独立，互不影响</p>
+          </div>
+        </div>
+
+        <div class="card filter-bar">
+          <div class="filter-group"><label>部门 / 中心</label><select id="confirmDeptFilter"></select></div>
+          <div class="filter-group"><label>班组</label><select id="confirmTeamFilter"></select></div>
+          <div class="filter-group"><label>月份</label><input id="confirmMonth" type="month" /></div>
+          <button id="confirmCreateBtn" class="btn btn-primary">发起确认</button>
+        </div>
+
+        <div class="card">
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>班组</th><th>部门 / 中心</th><th>月份</th><th>状态</th><th>创建时间</th><th>发起人</th><th>操作</th></tr></thead>
+              <tbody id="confirmListTbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div id="confirmDetail" class="card hidden">
+          <div class="page-header">
+            <div>
+              <h3 id="confirmDetailTitle" style="margin:0;"></h3>
+              <p id="confirmDetailSub" class="page-sub"></p>
+            </div>
+            <div style="display:flex;gap:8px;">
+              <button id="confirmSaveBtn" class="btn btn-secondary">保存修改</button>
+              <button id="confirmPushBtn" class="btn btn-primary">推送签字</button>
+              <button id="confirmExportBtn" class="btn btn-primary">导出 Excel (.xlsx)</button>
+              <button id="confirmPdfBtn" class="btn btn-primary">导出 PDF</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table id="confirmTable" class="board-table"></table>
+          </div>
+          <p class="map-tip"><span id="confirmCount" class="pager-info"></span> · 草稿状态可点击日期格修改标注（带 * 为已修改未保存）；推送后不可再修改，如需改请重新发起一份。导出 Excel 中签字列显示“已签”/空白（图片无法嵌入 Excel，签字小图仅在页面上展示）；导出 PDF 时签字列显示签字小图，点“导出 PDF”打开 A4 预览，再点“打印 / 另存 PDF”，在打印对话框选“另存为 PDF”（只打印签字表，不带后台页面）。</p>
+        </div>
+      </section>
+
+      <!-- 3. 每日安全教育管理 -->
+      <section id="tab-courses" class="tab-panel hidden">
+        <div class="page-header">
+          <div>
+            <h2>每日班前安全教育管理</h2>
+            <p class="page-sub">支持最低阅读倒计时、随堂安全小测、按「项目点+工种」定向下发；部门/班组管理员可新增本部门/班组学习内容</p>
+          </div>
+          <button id="openAddCourseBtn" class="btn btn-primary">+ 新增安全教育课件</button>
+        </div>
+
+        <div class="card">
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>课件标题</th><th>生效日期</th><th>阅读时长</th><th>随堂测验</th><th>定向范围（项目/工种/班组）</th><th>创建人</th><th>操作</th></tr></thead>
+              <tbody id="coursesTbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. 安全交底与双模式 PDF 归档 -->
+      <section id="tab-briefings" class="tab-panel hidden">
+        <div class="page-header">
+          <div>
+            <h2>每日安全技术交底与签认归档</h2>
+            <p class="page-sub">发布交底书并查看手写签认凭证；支持导出「单人确认单 PDF（一人一页）」及「班组多人汇总签字表 PDF」</p>
+          </div>
+          <button id="openAddBriefingBtn" class="btn btn-primary">+ 发布安全交底书</button>
+        </div>
+
+        <div class="card">
+          <h3 class="card-h3">已发布安全交底书列表</h3>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>交底书标题</th><th>日期</th><th>定向范围</th><th>发布人</th><th>操作</th></tr></thead>
+              <tbody id="briefingsTbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title-row">
+            <h3 class="card-h3">员工安全交底签认台账</h3>
+            <div class="row-gap" style="flex-wrap:wrap;">
+              <input id="signDateFilter" type="date" />
+              <select id="signSiteFilter"><option value="">全部项目点</option></select>
+              <button id="signQueryBtn" class="btn btn-secondary btn-sm">筛选</button>
+              <span id="signSelCount" class="badge draft">已选 0 条</span>
+              <button id="exportSinglePdfBtn" class="btn btn-secondary btn-sm">导出单人确认单 PDF</button>
+              <button id="exportTeamPdfBtn" class="btn btn-primary btn-sm">导出班组汇总签字表 PDF</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th style="width:32px;"><input type="checkbox" id="selAllSigns" /></th><th>日期</th><th>员工</th><th>工种/班组</th><th>项目点</th><th>交底书</th><th>GPS 距离</th><th>手写签名</th><th>签认时间</th><th>凭证号</th><th>操作</th></tr></thead>
+              <tbody id="signsTbody"></tbody>
+            </table>
+          </div>
+          <div id="signsPager" class="pager"></div>
+        </div>
+      </section>
+
+      <!-- 5. 项目点与地图圈定电子围栏 -->
+      <section id="tab-sites" class="tab-panel hidden">
+        <div class="page-header">
+          <div>
+            <h2>项目点与地图圈定电子围栏</h2>
+            <p class="page-sub">在地图上点击选点设定圆形围栏，或切换「多边形圈定模式」在地图上自由框选施工区域边界</p>
+          </div>
+          <button id="newSiteBtn" class="btn btn-primary">+ 新建项目点</button>
+        </div>
+
+        <div class="two-col fence-layout">
+          <div class="card">
+            <div class="card-title-row">
+              <h3 id="siteFormTitle" class="card-h3">新建 / 编辑项目点围栏</h3>
+              <div class="row-gap">
+                <button type="button" id="fenceModeCircleBtn" class="btn btn-primary btn-sm">圆形围栏</button>
+                <button type="button" id="fenceModePolyBtn" class="btn btn-secondary btn-sm">多边形圈定</button>
+                <button type="button" id="clearPolyBtn" class="btn btn-ghost btn-sm hidden">清空顶点</button>
+              </div>
+            </div>
+            <div id="fenceMap" class="fence-map"></div>
+            <p id="mapTip" class="map-tip">圆形模式：点击地图任意位置设置围栏中心点，下方可调整半径（米）。</p>
+          </div>
+
+          <div class="card">
+            <form id="siteForm" class="form-stack">
+              <input id="editSiteId" type="hidden" />
+              <div class="field"><label>项目点 / 工地名称</label><input id="stName" type="text" placeholder="如：一号施工项目部" required /></div>
+              <div class="field"><label>详细地址</label><input id="stAddress" type="text" placeholder="输入项目地址" /></div>
+              <div class="two-col-tight">
+                <div class="field"><label>中心纬度 (GCJ-02)</label><input id="stLat" type="number" step="0.000001" required /></div>
+                <div class="field"><label>中心经度 (GCJ-02)</label><input id="stLng" type="number" step="0.000001" required /></div>
+              </div>
+              <div class="field" id="radiusField">
+                <label>圆形围栏半径：<b id="radiusValTxt">300</b> 米</label>
+                <input id="stRadius" type="range" min="50" max="3000" step="50" value="300" />
+              </div>
+              <div class="field hidden" id="polyInfoField">
+                <label>多边形围栏顶点数：<b id="polyCountTxt">0</b> 个（至少 3 个点闭合）</label>
+              </div>
+              <div class="two-col-tight">
+                <div class="field"><label>上班时间</label><input id="stStart" type="time" value="08:30" /></div>
+                <div class="field"><label>下班时间</label><input id="stEnd" type="time" value="17:30" /></div>
+              </div>
+              <div class="switch-box">
+                <label class="chk-inline"><input id="stAllowOutside" type="checkbox" /><span>允许围栏外提交「外勤异常打卡」（需填原因并审批）</span></label>
+                <label class="chk-inline"><input id="stRequirePhoto" type="checkbox" /><span>开启「强制现场拍照」防代打卡（仅限摄像头）</span></label>
+              </div>
+              <button type="submit" class="btn btn-primary">保存项目点与电子围栏</button>
+            </form>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 class="card-h3">已配置项目点列表</h3>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>项目点名称</th><th>围栏类型</th><th>中心坐标</th><th>上下班时间</th><th>范围外外勤</th><th>强制拍照</th><th>操作</th></tr></thead>
+              <tbody id="sitesTbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5b. 部门与班组管理（三层组织结构） -->
+      <section id="tab-org" class="tab-panel hidden">
+        <div class="page-header">
+          <div>
+            <h2>部门 / 中心与班组管理</h2>
+            <p class="page-sub">三层结构：部门 / 中心 → 班组 → 员工。部门与班组名称可自定义；重命名后所属员工、课件定向自动同步；有员工或定向内容的部门/班组不可删除</p>
+          </div>
+        </div>
+        <div class="two-col">
+          <div class="card">
+            <div class="card-title-row"><h3 class="card-h3">部门 / 中心</h3></div>
+            <div class="row-gap" style="margin-bottom:10px;">
+              <input id="orgDeptName" type="text" placeholder="输入新部门/中心名称" style="flex:1;" />
+              <button id="orgAddDeptBtn" type="button" class="btn btn-primary btn-sm">+ 新增部门</button>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>序号</th><th>部门 / 中心</th><th>班组数</th><th>员工数</th><th>操作</th></tr></thead>
+                <tbody id="orgDeptTbody"></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-title-row"><h3 class="card-h3">班组</h3></div>
+            <div class="row-gap" style="margin-bottom:10px;flex-wrap:wrap;">
+              <select id="orgTeamDeptSel" style="flex:1;min-width:140px;"></select>
+              <input id="orgTeamName" type="text" placeholder="输入新班组名称" style="flex:1;min-width:120px;" />
+              <button id="orgAddTeamBtn" type="button" class="btn btn-primary btn-sm">+ 新增班组</button>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>序号</th><th>班组</th><th>所属部门 / 中心</th><th>员工数</th><th>操作</th></tr></thead>
+                <tbody id="orgTeamTbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 6. 员工与班组账号管理 -->
+      <section id="tab-users" class="tab-panel hidden">
+        <div class="page-header">
+          <div>
+            <h2>员工与班组账号管理</h2>
+            <p class="page-sub">系统禁止自助注册，由管理员或部门/班组管理员统一分配账号、工种及所属项目点</p>
+          </div>
+          <div class="row-gap" style="flex-wrap:wrap;">
+            <button id="exportUsersBtn" type="button" class="btn btn-secondary">导出员工 Excel</button>
+            <button id="downloadUserTplBtn" type="button" class="btn btn-secondary">下载导入模板</button>
+            <button id="importUsersBtn" type="button" class="btn btn-secondary">导入员工 Excel</button>
+            <input id="importUsersFile" type="file" accept=".xlsx,.xls,.csv" class="hidden" />
+            <button id="openAddUserBtn" class="btn btn-primary">+ 新增员工账号</button>
+          </div>
+        </div>
+        <div class="card filter-bar">
+          <div class="filter-group grow"><label>搜索姓名 / 账号 / 手机号</label><input id="uKw" type="text" placeholder="关键词" /></div>
+          <div class="filter-group"><label>部门 / 中心</label><select id="uDeptFilter"><option value="">全部部门</option></select></div>
+          <div class="filter-group"><label>班组</label><select id="uTeamFilter"><option value="">全部班组</option></select></div>
+          <div class="filter-group"><label>角色</label><select id="uRoleFilter"><option value="">全部角色</option><option value="admin">超级管理员</option><option value="manager">部门/班组管理员</option><option value="worker">普通员工</option></select></div>
+          <div class="filter-group"><label>状态</label><select id="uStatusFilter"><option value="">全部状态</option><option value="active">启用</option><option value="disabled">禁用</option></select></div>
+          <div class="filter-group"><label>每页</label><select id="uPageSize"><option value="20">20 条</option><option value="50">50 条</option><option value="100">100 条</option></select></div>
+          <button id="uQueryBtn" type="button" class="btn btn-primary">查询</button>
+          <span id="uTotalTxt" class="badge draft">共 0 人</span>
+        </div>
+        <div class="card">
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>序号</th><th>姓名</th><th>登录账号</th><th>手机号</th><th>角色</th><th>部门 / 班组</th><th>工种</th><th>状态</th><th>操作</th></tr></thead>
+              <tbody id="usersTbody"></tbody>
+            </table>
+          </div>
+          <div id="usersPager" class="pager"></div>
+        </div>
+      </section>
+
+      <!-- 7. 独立短信与门禁配置中心 -->
+      <section id="tab-sms" class="tab-panel hidden">
+        <div class="page-header">
+          <div>
+            <h2>短信接口与出工门禁配置中心</h2>
+            <p class="page-sub">网页内完成短信通道切换与参数配置，以及出工前「先安全教育再签认交底」门禁开关</p>
+          </div>
+        </div>
+        <div class="two-col">
+          <div class="card">
+            <h3 class="card-h3">门禁策略与短信通道配置</h3>
+            <form id="settingsForm" class="form-stack">
+              <div class="switch-box">
+                <label class="chk-inline">
+                  <input id="cfgRequireEdu" type="checkbox" checked />
+                  <span><strong>强制门禁（默认开启）</strong>：要求先完成当日安全教育，才允许签认安全交底（考勤打卡保持独立不阻塞）</span>
+                </label>
+              </div>
+              <div class="field">
+                <label>短信通道模式</label>
+                <select id="cfgSmsMode">
+                  <option value="mock">测试模拟模式（Mock · 免真实发短信）</option>
+                  <option value="tencent">腾讯云 SMS 正式通道</option>
+                  <option value="aliyun">阿里云 SMS 正式通道</option>
+                </select>
+              </div>
+              <div class="two-col-tight">
+                <div class="field"><label>测试模拟验证码</label><input id="cfgMockCode" type="text" value="123456" /></div>
+                <div class="field"><label>有效期（分钟）</label><input id="cfgExpireMin" type="number" value="5" /></div>
+              </div>
+              <div class="field"><label>SecretId / AccessKeyId</label><input id="cfgSecretId" type="text" /></div>
+              <div class="field"><label>SecretKey / AccessKeySecret <span id="cfgSecretHint" class="hint-text"></span></label><input id="cfgSecretKey" type="password" placeholder="留空表示不修改" /></div>
+              <div class="two-col-tight">
+                <div class="field"><label>SmsSdkAppId（腾讯云）</label><input id="cfgSdkAppId" type="text" /></div>
+                <div class="field"><label>短信签名 (SignName)</label><input id="cfgSignName" type="text" /></div>
+              </div>
+              <div class="field"><label>登录验证码模板 ID</label><input id="cfgTplId" type="text" /></div>
+              <button type="submit" class="btn btn-primary">保存全部配置</button>
+            </form>
+          </div>
+          <div class="card">
+            <h3 class="card-h3">在线短信发送测试</h3>
+            <div class="form-stack">
+              <div class="field"><label>测试手机号</label><input id="testSmsPhone" type="tel" maxlength="11" placeholder="输入手机号" /></div>
+              <button id="testSmsBtn" type="button" class="btn btn-secondary">发送测试验证码</button>
+              <div id="testSmsRes" class="info-banner hidden"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 8. 审计日志与修改密码 -->
+      <section id="tab-audit" class="tab-panel hidden">
+        <div class="page-header"><div><h2>操作审计日志与密码安全</h2></div></div>
+        <div class="two-col">
+          <div class="card">
+            <h3 class="card-h3">系统操作日志</h3>
+            <div class="table-wrap" style="max-height:460px;overflow-y:auto;">
+              <table><thead><tr><th>时间</th><th>操作人</th><th>类型</th><th>内容</th></tr></thead><tbody id="auditTbody"></tbody></table>
+            </div>
+          </div>
+          <div class="card">
+            <h3 class="card-h3">修改当前账号密码</h3>
+            <form id="pwdForm" class="form-stack">
+              <div class="field"><label>原密码</label><input id="oldPwd" type="password" required /></div>
+              <div class="field"><label>新密码（至少 6 位）</label><input id="newPwd" type="password" minlength="6" required /></div>
+              <button type="submit" class="btn btn-primary">保存新密码</button>
+            </form>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- 弹窗：新增/编辑安全教育课件 -->
+  <div id="courseModal" class="modal-backdrop hidden">
+    <div class="modal-card wide">
+      <div class="modal-header"><h3 id="courseModalTitle">新增安全教育课件</h3><button class="modal-close" data-close="courseModal">&times;</button></div>
+      <form id="courseForm" class="form-stack">
+        <input id="cId" type="hidden" />
+        <div class="field"><label>课件标题</label><input id="cTitle" type="text" required /></div>
+        <div class="two-col-tight">
+          <div class="field"><label>生效日期（从该日起生效；同一天有多个课件时以最新录入的为准）</label><input id="cDate" type="date" /></div>
+          <div class="field"><label>最低阅读时长（秒）</label><input id="cMinSec" type="number" value="15" min="0" /></div>
+        </div>
+        <div class="two-col-tight">
+          <div class="field"><label>定向工种（多个逗号分隔，留空全员）</label><input id="cJobs" type="text" placeholder="如：电工,高处作业" /></div>
+          <div class="field"><label>视频链接（可选 MP4/外链）</label><input id="cVideo" type="text" placeholder="https://..." /></div>
+        </div>
+        <div class="two-col-tight">
+          <div class="field"><label>定向部门 / 中心（留空全员）</label><select id="cDeptSel"></select></div>
+          <div class="field"><label>定向班组（留空为该部门全部）</label><select id="cTeamSel"></select></div>
+        </div>
+        <div class="field"><label>安全教育正文内容</label><textarea id="cBody" rows="5" required></textarea></div>
+        <div class="field"><label>随堂安全小测（交互式录入，最多 10 道；留空无测验）</label><div id="quizBuilder"></div><button type="button" id="quizAddBtn" class="btn btn-secondary btn-sm">+ 添加题目</button></div>
+        <div class="modal-actions"><button type="button" class="btn btn-secondary" data-close="courseModal">取消</button><button type="submit" class="btn btn-primary">保存课件</button></div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 弹窗：新增/编辑安全交底书 -->
+  <div id="briefingModal" class="modal-backdrop hidden">
+    <div class="modal-card wide">
+      <div class="modal-header"><h3 id="briefingModalTitle">发布每日安全交底书</h3><button class="modal-close" data-close="briefingModal">&times;</button></div>
+      <form id="briefingForm" class="form-stack">
+        <input id="bId" type="hidden" />
+        <div class="field"><label>交底书标题</label><input id="bTitle" type="text" required /></div>
+        <div class="two-col-tight">
+          <div class="field"><label>生效日期（YYYY-MM-DD 或 ALL）</label><input id="bDate" type="text" /></div>
+        </div>
+        <div class="two-col-tight">
+          <div class="field"><label>定向部门 / 中心（留空全员）</label><select id="bDeptSel"></select></div>
+          <div class="field"><label>定向班组（留空为该部门全部）</label><select id="bTeamSel"></select></div>
+        </div>
+        <div class="field"><label>安全技术交底正文（作业内容、危险源、防护与应急措施）</label><textarea id="bBody" rows="6" required></textarea></div>
+        <div class="modal-actions"><button type="button" class="btn btn-secondary" data-close="briefingModal">取消</button><button type="submit" class="btn btn-primary">保存交底书</button></div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 弹窗：新增/编辑员工账号 -->
+  <div id="userModal" class="modal-backdrop hidden">
+    <div class="modal-card wide">
+      <div class="modal-header"><h3 id="userModalTitle">新增员工账号</h3><button class="modal-close" data-close="userModal">&times;</button></div>
+      <form id="userForm" class="form-stack">
+        <input id="uId" type="hidden" />
+        <div class="two-col-tight">
+          <div class="field"><label>姓名</label><input id="uName" type="text" required /></div>
+          <div class="field"><label>登录账号</label><input id="uUsername" type="text" required /></div>
+        </div>
+        <div class="two-col-tight">
+          <div class="field"><label>手机号</label><input id="uPhone" type="tel" maxlength="11" required /></div>
+          <div class="field"><label>登录密码（编辑留空不改）</label><input id="uPwd" type="password" placeholder="默认 Demo@2026" /></div>
+        </div>
+        <div class="two-col-tight">
+          <div class="field">
+            <label>角色</label>
+            <select id="uRole">
+              <option value="worker">普通员工（作业人员）</option>
+              <option value="manager">部门/班组管理员</option>
+              <option value="admin">超级管理员</option>
+            </select>
+          </div>
+          <div class="field"><label>工种</label><input id="uJob" type="text" placeholder="如：电工 / 普工" /></div>
+        </div>
+        <div class="two-col-tight">
+          <div class="field"><label>部门 / 中心</label><select id="uDeptSel"></select></div>
+          <div class="field"><label>班组</label><select id="uTeamSel"></select></div>
+        </div>
+        <div class="field"><label>关联可打卡项目点</label><div id="uSiteChks" class="tag-wrap"></div></div>
+        <div class="modal-actions"><button type="button" class="btn btn-secondary" data-close="userModal">取消</button><button type="submit" class="btn btn-primary">保存账号</button></div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 弹窗：PDF 打印预览（单人确认单 / 班组汇总签字表） -->
+  <div id="pdfModal" class="modal-backdrop hidden">
+    <div class="modal-card wide pdf-card">
+      <div class="modal-header no-print">
+        <h3 id="pdfModalTitle">安全交底签认归档预览</h3>
+        <button class="modal-close" data-close="pdfModal">&times;</button>
+      </div>
+      <div id="pdfContent"></div>
+      <div class="modal-actions no-print">
+        <button type="button" class="btn btn-secondary" data-close="pdfModal">关闭</button>
+        <button type="button" class="btn btn-primary" onclick="printPdfModal()">打印 / 另存 PDF</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 弹窗：员工导入结果 -->
+  <div id="importResultModal" class="modal-backdrop hidden">
+    <div class="modal-card wide">
+      <div class="modal-header"><h3 id="importResultTitle">员工导入结果</h3><button class="modal-close" data-close="importResultModal">&times;</button></div>
+      <div id="importResultBody" class="form-stack"></div>
+      <div class="modal-actions"><button type="button" class="btn btn-primary" data-close="importResultModal">关闭</button></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="./app.js?v=20261210h"></script>
+</body>
+</html>
