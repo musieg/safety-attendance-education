@@ -92,8 +92,7 @@ data/         运行时数据（db.json，首次启动生成；已被 .gitignore
 
 ## 截图 / Screenshots
 
-<!-- TODO: add screenshots of the admin console and mobile client here. -->
-（待补充 / To be added）
+![每日出工合规看板 / Daily compliance dashboard](docs/screenshot.png)
 
 ## 许可 / License
 
